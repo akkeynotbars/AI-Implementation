@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <title>NLP Summarizer + NER</title>
+  <link rel="stylesheet" href="style.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600&display=swap" rel="stylesheet">
+</head>
+
+<body>
+
+  <header>
+    <div class="language-switch">
+      <button class="lang-btn active" data-lang="en">EN</button>
+      <button class="lang-btn" data-lang="id">ID</button>
+      <button class="lang-btn" data-lang="jp">JP</button>
+      <button class="lang-btn" data-lang="cn">CN</button>
+    </div>
+
+    <h1>NLP Summarizer + NER</h1>
+    <p>Summarize text & audio using Named Entity Recognition</p>
+
+    <button id="themeToggle" onclick="toggleTheme()" aria-label="Toggle Theme">
+      🌙
+    </button>
+  </header>
+
+
+
+
+  <main class="container">
+
+    <!-- Upload Card -->
+    <section class="card">
+      <h2>Upload File / Audio</h2>
+
+      <!-- Input Toggle Tabs -->
+      <div class="tabs">
+        <button id="tabTextBtn" class="active" onclick="switchTab('text')">📝 Text Input</button>
+        <button id="tabFileBtn" onclick="switchTab('file')">📁 File / Audio</button>
+      </div>
+
+      <!-- Text Input Area -->
+      <div id="inputTextMessage" class="input-wrapper">
+        <textarea id="textInputArea" placeholder="Type or paste your text here..." rows="6"></textarea>
+        <button id="micBtn" onclick="startDictation()" class="mic-btn" aria-label="Start Voice Input">
+          🎤
+        </button>
+      </div>
+
+      <!-- File Input Area -->
+      <div id="inputFileMessage" class="hidden">
+        <label class="upload-box">
+          <input type="file" id="fileInput" hidden />
+          <span id="uploadText">📄🎧 Click or drag a file here</span>
+        </label>
+      </div>
+
+      <select id="summaryLevel">
+        <option value="short">Short Summary</option>
+        <option value="medium">Medium Summary</option>
+        <option value="long">Long Summary</option>
+      </select>
+
+      <div class="action-buttons">
+        <button id="generateBtn" onclick="generate()">Generate</button>
+        <button id="clearBtn" onclick="clearAll()">🗑 Clear All</button>
+      </div>
+      <p id="loadingText" class="hidden">⏳ Processing...</p>
+    </section>
+
+    <!-- Result -->
+    <section class="card hidden" id="resultSection">
+      <h2>Summary Result</h2>
+
+      <div class="compare">
+        <div>
+          <h3>Before</h3>
+          <p id="beforeText"></p>
+        </div>
+        <div>
+          <div class="header-with-copy">
+            <h3>After</h3>
+            <button id="btnCopySummary" class="copy-btn-small" onclick="copySummary()">📋 Copy</button>
+          </div>
+          <p id="afterText"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Entity -->
+    <section class="card hidden" id="entitySection">
+      <div class="header-with-copy">
+        <h2>Named Entities</h2>
+        <button id="btnCopyEntities" class="copy-btn-small" onclick="copyEntities()">📋 Copy</button>
+      </div>
+      <ul id="entityList"></ul>
+    </section>
+
+    <!-- Download -->
+    <section class="card hidden" id="downloadSection">
+      <h2>Download Summary</h2>
+      <div class="download-btns">
+        <button onclick="downloadTXT()">TXT</button>
+        <button onclick="downloadDOC()">DOC</button>
+        <button onclick="downloadPDF()">PDF</button>
+      </div>
+      <button id="btnCopyAll" class="copy-all-btn" onclick="copyAll()">📋 Copy All Data</button>
+    </section>
+
+    <!-- History -->
+    <section class="card hidden" id="historySection">
+      <h2>Recent History</h2>
+      <ul id="historyList"></ul>
+    </section>
+
+  </main>
+
+  <script src="script.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+</body>
+
+</html>
