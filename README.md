@@ -5,12 +5,25 @@ summarization_ner_app/
 ├── backend/
 │   ├── main.py
 │   ├── input/
+│   │   ├──test_stt.py
+│   │   ├──speech_to_text.py
+│   │   └──__pycache__/
 │   ├── nlp/
-│   ├── formatter/
+│   │   ├──__init__.py
+│   │   ├──fine_tune_ner.py
+│   │   ├──ner.py
+│   │   ├──pipeline.py
+│   │   ├──summarizer.py
+│   │   ├──test_nlp.py
+│   │   ├──test_pipeline.py
+│   │   └──__pycache__/
 │   └── utils/
+│       ├──__init__.py
+│       ├──file_reader.py
+│       ├──test_file_reader.py
+│       └──__pycache__/
 │
-├── frontend/
-└── docs/
-
-untuk run backend FastAPI perlu install:
-pip install fastapi uvicorn python-docx pypdf
+└── frontend/
+    ├──index.html
+    ├──script.js
+    └──style.css
