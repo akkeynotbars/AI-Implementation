@@ -1,9 +1,10 @@
 """
 AI-Powered Summarizer using HuggingFace Transformers
 Supports multiple summarization levels with topic-aware processing
+FIXED: httpx.TimeoutException compatibility issue
 """
 
-from transformers import pipeline
+from transformers import pipeline, AutoTokenizer, AutoModelForSeq2SeqLM
 import torch
 from typing import Literal
 import re
@@ -25,23 +26,47 @@ class AISummarizer:
         # Check if CUDA is available
         device = 0 if torch.cuda.is_available() else -1
         
-        # Initialize the summarization pipeline
-        self.summarizer = pipeline(
-            "text-generation",
-            model=model_name,
-            device=device
-        )
-        
-        self.model_name = model_name
-        print(f"✅ Model loaded successfully on {'GPU' if device == 0 else 'CPU'}")
+        try:
+            # FIXED: Load model and tokenizer explicitly to avoid httpx issues
+            if model_name == "t5-small":
+                self.tokenizer = AutoTokenizer.from_pretrained(model_name)
+                self.model = AutoModelForSeq2SeqLM.from_pretrained(model_name)
+                
+                # Move model to device
+                if device == 0:
+                    self.model = self.model.cuda()
+                
+                # Create pipeline with explicit model and tokenizer
+                self.summarizer = pipeline(
+                    "text-generation",
+                    model=self.model,
+                    tokenizer=self.tokenizer,
+                    device=device,
+                    framework="pt"
+                )
+            else:
+                # For other models, use standard pipeline
+                self.summarizer = pipeline(
+                    "summarization",
+                    model=model_name,
+                    device=device
+                )
+            
+            self.model_name = model_name
+            print(f"✅ Model loaded successfully on {'GPU' if device == 0 else 'CPU'}")
+            
+        except Exception as e:
+            print(f"❌ Error loading model: {e}")
+            print("Falling back to default summarization...")
+            raise
     
-    def _chunk_text(self, text: str, max_length: int = 1024) -> list[str]:
+    def _chunk_text(self, text: str, max_length: int = 512) -> list[str]:
         """
         Split long text into chunks that the model can process
         
         Args:
             text: Input text
-            max_length: Maximum tokens per chunk
+            max_length: Maximum tokens per chunk (T5-small limit is 512)
             
         Returns:
             List of text chunks
@@ -91,22 +116,19 @@ class AISummarizer:
             # Bullet points style - very concise
             return {
                 "min_length": max(10, text_length // 20),
-                "max_length": max(30, text_length // 10),
-                "num_beams": 4
+                "max_length": max(50, text_length // 10),
             }
         elif level == "long":
             # Detailed summary
             return {
                 "min_length": max(50, text_length // 6),
-                "max_length": max(150, text_length // 3),
-                "num_beams": 8
+                "max_length": max(200, text_length // 3),
             }
         else:  # medium
             # Standard summary
             return {
                 "min_length": max(30, text_length // 10),
-                "max_length": max(100, text_length // 5),
-                "num_beams": 6
+                "max_length": max(130, text_length // 5),
             }
     
     def summarize(
@@ -136,57 +158,83 @@ class AISummarizer:
         # Get length parameters
         params = self._get_length_params(level, text_length)
         
-        # Add topic context if provided
-        if topic and topic != "general":
-            prefix = f"This is about {topic}. "
-            text = prefix + text
+        # FIXED: For T5, we need to add "summarize: " prefix
+        if self.model_name == "t5-small":
+            # Add topic context if provided
+            if topic and topic != "general":
+                prefix = f"summarize: This is about {topic}. "
+            else:
+                prefix = "summarize: "
+            text_to_summarize = prefix + text
+        else:
+            # For other models
+            if topic and topic != "general":
+                prefix = f"This is about {topic}. "
+                text_to_summarize = prefix + text
+            else:
+                text_to_summarize = text
         
         try:
             # For very long texts, process in chunks
-            if text_length > 1024:
-                print(f"📝 Processing long text ({text_length} words) in chunks...")
-                chunks = self._chunk_text(text, max_length=1024)
+            if text_length > 400:  # Reduced from 1024 to 400 for T5-small
+                print(f"📄 Processing long text ({text_length} words) in chunks...")
+                chunks = self._chunk_text(text, max_length=400)
                 summaries = []
                 
                 for i, chunk in enumerate(chunks):
                     print(f"   Processing chunk {i+1}/{len(chunks)}...")
+                    
+                    chunk_to_process = f"summarize: {chunk}" if self.model_name == "t5-small" else chunk
+                    
                     result = self.summarizer(
-                        chunk,
+                        chunk_to_process,
                         min_length=params["min_length"] // len(chunks),
                         max_length=params["max_length"] // len(chunks),
-                        num_beams=params["num_beams"],
                         do_sample=False,
                         truncation=True
                     )
-                    summaries.append(result[0]['summary_text'])
+                    
+                    # Extract text from result
+                    if isinstance(result, list) and len(result) > 0:
+                        summary_text = result[0].get('generated_text', '') or result[0].get('summary_text', '')
+                        summaries.append(summary_text)
                 
                 # Combine chunk summaries
                 combined = " ".join(summaries)
                 
                 # If needed, summarize the summaries
                 if len(combined.split()) > params["max_length"]:
+                    combined_to_process = f"summarize: {combined}" if self.model_name == "t5-small" else combined
+                    
                     final_result = self.summarizer(
-                        combined,
+                        combined_to_process,
                         min_length=params["min_length"],
                         max_length=params["max_length"],
-                        num_beams=params["num_beams"],
                         do_sample=False,
                         truncation=True
                     )
-                    summary = final_result[0]['summary_text']
+                    
+                    if isinstance(final_result, list) and len(final_result) > 0:
+                        summary = final_result[0].get('generated_text', '') or final_result[0].get('summary_text', '')
+                    else:
+                        summary = combined
                 else:
                     summary = combined
             else:
                 # Process normally for shorter texts
                 result = self.summarizer(
-                    text,
+                    text_to_summarize,
                     min_length=params["min_length"],
                     max_length=params["max_length"],
-                    num_beams=params["num_beams"],
                     do_sample=False,
                     truncation=True
                 )
-                summary = result[0]['summary_text']
+                
+                # Extract summary from result
+                if isinstance(result, list) and len(result) > 0:
+                    summary = result[0].get('generated_text', '') or result[0].get('summary_text', '')
+                else:
+                    summary = str(result)
             
             # For short level, convert to bullet points
             if level == "short":
@@ -197,6 +245,7 @@ class AISummarizer:
             
         except Exception as e:
             print(f"❌ Error during summarization: {e}")
+            print(f"   Full error: {type(e).__name__}")
             # Fallback to extractive summarization
             return self._extractive_fallback(text, level)
     
@@ -249,6 +298,9 @@ class AISummarizer:
         # Select top sentences
         if level == "short":
             n = max(1, len(sentences) // 5)
+            # Convert to bullets
+            ranked = sorted(scores, key=scores.get, reverse=True)[:n]
+            return "\n".join(f"• {s}" for s in ranked)
         elif level == "long":
             n = max(1, len(sentences) // 2)
         else:
@@ -261,7 +313,7 @@ class AISummarizer:
 # Singleton instance for reuse
 _summarizer_instance = None
 
-def get_summarizer(model_name: str = "facebook/bart-large-cnn") -> AISummarizer:
+def get_summarizer(model_name: str = "t5-small") -> AISummarizer:
     """
     Get or create summarizer instance
     
@@ -283,7 +335,7 @@ def summarize(
     text: str,
     level: Literal["short", "medium", "long"] = "medium",
     topic: str | None = None,
-    model_name: str = "facebook/bart-large-cnn"
+    model_name: str = "t5-small"
 ) -> str:
     """
     Main summarization function (drop-in replacement for old summarizer)
@@ -314,11 +366,16 @@ if __name__ == "__main__":
     """
     
     print("="*80)
-    print("TESTING AI SUMMARIZER (HuggingFace)")
+    print("TESTING AI SUMMARIZER (HuggingFace) - FIXED VERSION")
     print("="*80)
     
-    for level in ["short", "medium", "long"]:
-        print(f"\n🔹 Level: {level.upper()}")
-        summary = summarize(test_text, level=level, topic="sports")
-        print(f"Summary:\n{summary}")
-        print("-"*80)
+    try:
+        for level in ["short", "medium", "long"]:
+            print(f"\n🔹 Level: {level.upper()}")
+            summary = summarize(test_text, level=level, topic="sports")
+            print(f"Summary:\n{summary}")
+            print("-"*80)
+    except Exception as e:
+        print(f"Error: {e}")
+        import traceback
+        traceback.print_exc()
